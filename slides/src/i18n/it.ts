@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Laser pointer: on": "Puntatore laser: attivo",
+  "Laser pointer: off": "Puntatore laser: disattivo",
+  "Laser pointer (L)": "Puntatore laser (L)",
+  "Toggle laser pointer while presenting": "Attiva/disattiva il puntatore laser durante la presentazione",
   "Backed up in this browser": "Salvato in questo browser",
   "Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.": "Modifiche non salvate — conservate in questo browser alle {when} e riproposte alla riapertura. ⌘S scarica una copia aggiornata.",
   "Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)": "Modifiche non salvate — ⌘S scarica una copia aggiornata (questo browser non può riscrivere il file)",

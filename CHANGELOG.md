@@ -41,6 +41,11 @@ pre-1.0.
 - **Fix: readable axis numbers on the showcase deck's linked chart.** They were
   being drawn half-transparent against a dark panel.
 
+- **Added an optional virtual laser pointer for presentations.** Press `L`, or
+  use the new `🟒` laser button in speaker view, to point at the audience slide.
+  The pointer stays local to the current show and leaves a short, smooth,
+  tapered trail as it moves.
+
 - **Chart labels and legends now honor their visual options.** The lightweight
   chart renderer applies configured font sizes and weights to axis labels and
   legends, respects legend spacing and placement, and measures CJK legend text
