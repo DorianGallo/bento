@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Laser pointer: on": "レーザーポインター：オン",
+  "Laser pointer: off": "レーザーポインター：オフ",
+  "Laser pointer (L)": "レーザーポインター (L)",
+  "Toggle laser pointer while presenting": "プレゼン中にレーザーポインターのオン／オフを切り替え",
   "Backed up in this browser": "このブラウザに保存しました",
   "Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.": "未保存の変更 — {when} にこのブラウザへ保存済みで、再度開いたときに復元できます。⌘S は更新されたコピーをダウンロードします。",
   "Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)": "未保存の変更 — ⌘S は更新されたコピーをダウンロードします（このブラウザはファイルを上書きできません）",

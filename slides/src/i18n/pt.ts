@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Laser pointer: on": "Apontador laser: ligado",
+  "Laser pointer: off": "Apontador laser: desligado",
+  "Laser pointer (L)": "Apontador laser (L)",
+  "Toggle laser pointer while presenting": "Alternar o apontador laser durante a apresentação",
   "That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.": "Essa imagem é grande demais para compartilhar ao vivo (máx. cerca de 1 MB). Ela fica salva na sua cópia, mas os colaboradores não a verão.",
   "That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.": "Essa alteração é grande demais para compartilhar ao vivo (máx. cerca de 1 MB). Ela fica salva na sua cópia, mas os colaboradores não a verão.",
   "This live session has run out of room. Your change is saved in your copy, but collaborators won’t see it.": "Esta sessão ao vivo ficou sem espaço. Sua alteração fica salva na sua cópia, mas os colaboradores não a verão.",

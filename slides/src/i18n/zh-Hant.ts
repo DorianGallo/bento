@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Laser pointer: on": "雷射筆已開啟",
+  "Laser pointer: off": "雷射筆已關閉",
+  "Laser pointer (L)": "雷射筆 (L)",
+  "Toggle laser pointer while presenting": "簡報時開啟或關閉雷射筆",
   "Backed up in this browser": "已備份到此瀏覽器",
   "Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.": "未儲存的變更 — 已於 {when} 保存在此瀏覽器中，重新開啟時可以還原。⌘S 會下載更新後的副本。",
   "Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)": "未儲存的變更 — ⌘S 會下載更新後的副本（此瀏覽器無法改寫檔案）",
