@@ -1,229 +1,216 @@
-# bento/vault — design
+# bento/vault — design and product vision
 
-*Design document, July 2026. Status: **proposed** — nothing built. Companion
-to `collab-design.md` (which solves a different problem: live multiplayer on
-one document) and to `PLATFORM.md` (the invariants every Bento app honours).*
+*Rewritten 2026-07-27. Status: **proposed** — nothing built. Supersedes the
+2026-07-25 "personal server" framing; see the decision log entry of the same
+date. Companion to `relay-design.md` (the rendezvous plumbing),
+`collab-design.md` (live multiplayer on one document) and `PLATFORM.md` (the
+invariants every Bento app honours).*
+
+> **Naming conflict, unresolved.** AppFlowy sells a **"Vault Workspace"** add-on
+> at $6/user/month, pitched as *"Private and offline — AI runs locally, no data
+> transfer"* (verified at appflowy.com/pricing, 2026-07-27). That is the same
+> word attached to the same promise in the same market. Decide the name before
+> anything ships under it; this document keeps "vault" only as a working title.
 
 ## What it is, in one sentence
 
-**Cloud services without a cloud**: your documents live on hardware you own,
-and vault gives you the things people go to clouds for — reachability from
-every device, search across everything, cross-document references, shareable
-links, version history — without any of it running on someone else's computer.
+**The box that remembers your documents after they leave.**
 
-This is explicitly **not** a sync service. Dropbox and iCloud are the wrong
-comparison; the closer references are Tailscale (coordination server plus
-direct connections) and a homelab Nextcloud that someone else made painless.
+A Bento file is complete on its own — it opens, edits and presents with nothing
+installed, and that is not changing. But a file that travels has no home
+address. It cannot be searched alongside its siblings, cannot hold a credential,
+and cannot call a model. Vault is a small server you run that holds the index of
+the documents you own, holds the keys, and brokers the calls a portable file
+structurally cannot make — while any document remains exportable as a standalone
+`.bento.html` at any moment.
 
-## Two products, not one
+## What it is not
 
-The single most important boundary in this document.
+- **Not a sync service.** Dropbox, iCloud Drive and Syncthing already do this,
+  and for most people they already deliver "my documents on every device" —
+  combined with `bento/tray` on iOS, that promise is met today with no Bento
+  infrastructure at all.
+- **Not a place documents live inside.** That is Nextcloud, and they own it.
+- **Not an access-control system.** It cannot recall a file already sent. Ever.
+  Any pitch implying otherwise fails the first security review it meets.
+- **Not a RAG product.** Onyx CE is MIT, free, unlimited-user and already ships
+  an MCP server, funded far beyond this project.
+- **Not required.** Every Bento app works fully, forever, with no vault.
 
-| | **bento/vault** | **bento relay** |
-|---|---|---|
-| What | The personal server: storage, index, search, services, clients | Rendezvous plumbing |
-| Runs on | Your desktop / NAS / homelab box | Cloudflare (hosted, for the masses) **or** self-hosted |
-| Knows | Everything — it holds your documents in the clear | Nothing — ciphertext and routing only |
-| Released | Its own train | Its own train |
+## Who it is for
 
-The relay is *infrastructure*, deliberately dumb. Vault is the *product*.
-Serious self-hosters run their own relay; everyone else uses the hosted one at
-`bento.page`. Either way they run the same vault.
+The individual and the organisation are the same software at different scales —
+same index, same owner→invite→member key chain, same broker — but they are not
+the same product to sell, and the evidence says they barely overlap.
 
-The relay's own spec is `relay-design.md`. Note that **the relay is always in
-the path** — clients never speak to a vault directly, even when both run on
-the same box — so the vault never accepts an inbound connection.
+**Build for the individual first.** One person, several devices, a machine that
+is usually awake, who already runs Ollama and resents that their decks are
+scattered across three laptops. That is the constituency that actually showed
+up, and it is buildable by one maintainer.
 
-### The relay stays dumb — non-negotiable
+**The organisation is the destination, not the first release.** The paying
+segment for self-hosted collaboration starts around 25 seats — Zulip's minimum,
+ONLYOFFICE 50, Nextcloud and Collabora 100 — and a solo maintainer has no
+enterprise sales motion. A single-user vault *is* the org vault with one user.
+Design toward multi-user; promise nothing.
 
-The relay does exactly three things:
+## The pillars, ranked on evidence
 
-1. **Rendezvous** — help two devices that trust each other find each other
-   through NAT (signalling for a direct connection; fall back to relaying
-   ciphertext when hole-punching fails).
-2. **Optional encrypted dead-drop** — hold ciphertext blobs with a TTL so a
-   phone can fetch a document while the home machine is asleep (see
-   *Availability*).
-3. **Presence** — which of my devices are reachable right now.
+### 1. The AI broker — the pillar that makes vault necessary
 
-It never sees plaintext, never indexes, never searches, never renders, never
-runs a model. **Every actual service runs on the personal server.**
+Everything else on this list is a convenience. This one is structural.
 
-The reason is not purity. If the hosted relay accretes features, the
-self-hosted relay can't match it, self-hosting silently becomes second-class,
-and we lose the audience this product is for. Keeping the relay tiny is also
-what makes maintaining two implementations affordable.
+A self-contained document travels, so **it can never carry a model credential** —
+that is emailing your API key to everyone you share the deck with. `localStorage`
+is per-device, and under tray it is per-*document* (the origin is
+`bento-tray://<sha256 of path>`, `EditorViewController.swift:55-58`), so it
+degenerates into configuring a key per deck. The only place a credential can live
+once and serve a whole library is a server the user runs.
 
-### Two implementations, because one runtime isn't self-hostable
+**In-app AI is architecturally impossible without something vault-shaped.** That
+is the argument, and it rests on credentials alone.
 
-The existing `server/sync-worker/` is Cloudflare-specific: Durable Object
-bindings, the WebSocket Hibernation API, and SQLite-backed DO classes. A
-homelabber cannot `docker run` that. `workerd` is the nominal answer but it is
-an unusual deployment and its parity on hibernation / SQLite-backed classes
-needs *testing*, not assuming.
+There is a second, weaker argument about browser origins that should be stated
+carefully because it is easy to get wrong. A page opened from `file://` sends
+`Origin: null`. Ollama's default allow-list *does* include `file://*`
+(`envconfig/config.go:100-106`) — so the common claim that Ollama simply refuses
+local files is **false as usually stated**. But `gin-contrib/cors` matches
+origins by exact string or regex (`config.go:128-140`), and `null` does not match
+`file://*`, so a real browser request from a saved deck is likely still refused.
+**This is reasoned, not measured** — verify it against a running Ollama before
+relying on it. Under tray the question does not arise: `bento-tray://…` is not in
+any default allow-list.
 
-So the relay ships twice:
+Keep the broker. Build it off by default. Do not sell it, and do not lead with
+it — competitors ship this free (Collabora Online 26.04 added exactly this in
+July 2026; Nextcloud gives local-LLM AI away in the free edition; LiteLLM ships
+virtual keys, budgets and spend attribution in its *free* tier). "Configure a
+model once" is a base-URL field, not a moat. The moat, if any, is the format
+around it.
 
-- **Hosted**: Cloudflare Worker + DO (+ R2 for the dead-drop). The reference
-  deployment, what `bento.page` runs.
-- **Portable**: a plain Node or Go binary in a Docker image. One process, one
-  config file, no cloud account.
+### 2. Search over the library — the one unmet need, measured
 
-Both implement the same wire protocol. This is affordable *only* because the
-relay is dumb — protect that.
+**Bento documents are invisible to the operating system's search.** Verified with
+a control: a plain HTML file with a phrase in `<body>` is found by Spotlight; the
+same phrase inside a `<script>` block is not; a real deck, whose content lives in
+`#bento-doc`, is not found — though `grep` finds it immediately.
 
-> **Action item, independent of vault:** the r/selfhosted copy already claims
-> the collab relay is self-hostable. Test that under standalone `workerd`
-> before anyone takes us up on it, and soften the claim or build the portable
-> twin.
+So "find the deck where I showed Q3 churn" is genuinely unserved by the OS the
+user already runs. This is the only part of the original vault promise that no
+existing tool has quietly taken, and the same index serves both search and
+retrieval for the broker.
 
-### Independent release trains force a negotiated protocol
+**One cheaper avenue must be tested before building an indexer.** Text inside
+`<noscript>` *is* indexed by Spotlight (measured), and since v1.0.11 every save
+writes a page-one render into `<noscript data-bento-preview>`. If that block
+carried the text of every slide, decks would become searchable with **no vault at
+all**. Unverified end-to-end — no deck in the repo carries a preview block yet,
+and generating one needs a real DOM. Constraints: `PREVIEW_BUDGET` is 64KB, and
+anything written into a document is additive forever (`PLATFORM.md` §3).
 
-Today the app and the relay are deployed by the same person, so "deploy the
-relay before shipping the client" is a workable rule (and is written down in
-`CLAUDE.md`). **That rule dies here.** A self-hoster's relay might be a year
-old when a new vault client ships, and we have no way to make them upgrade.
+### 3. Centralisation without SaaS — true, but a consequence, not a product
 
-Therefore, from the first commit:
+Docmost, AFFiNE, AppFlowy and Nextcloud all say "your data never leaves your
+servers" in those words. It cannot carry a price and it cannot carry a launch.
+The first question on every thread will be "why not Nextcloud?", and the answer
+has to be about the **format** — a file that is its own application — not about
+whose hardware it sits on.
 
-- Every relay connection begins with a **capability handshake**: protocol
-  version plus a set of named capabilities (`rendezvous`, `deaddrop`,
-  `presence`). Clients degrade rather than fail — no dead-drop means "your
-  phone syncs when your desktop is awake", not an error dialog.
-- **Never remove or repurpose a wire field**; add. Unknown fields are ignored,
-  as everywhere else in Bento.
-- The client surfaces the relay's version and capabilities in the UI, so a
-  self-hoster can see *why* something is unavailable.
+### 4. SSO — demote, and never charge for the login
 
-## Availability: the hard problem
+The most reputationally loaded paywall available to this project. `sso.tax`
+explicitly disregards free tiers when computing a vendor's base price, and being
+open-source is no shield — Plausible is on the list. CISA's own guidance calls
+SSO "a table stakes feature for organizations of all sizes."
 
-A cloud is reachable because the server never sleeps. Your desktop closes its
-lid. This — not background execution — is the real constraint.
+It also cannot deliver its implied promise. **SSO gates distribution, never the
+file.** Once someone holds the bytes they open them forever, offline, with no
+server — that is the product, not a bug. What SSO can gate is access to the vault
+and the distribution of decryption keys (the `bento/enc` envelope and the
+owner→invite→member chain already exist for this). **Revocation is forward-only**:
+a revoked member keeps what they already downloaded, exactly as `collab-design.md`
+documents for devices. Say this in the first conversation, not the fifth.
 
-Two deployment profiles, one protocol:
+If identity ever ships, call it *key distribution and forward revocation*, keep
+OIDC free, and gate at most the admin surface — SCIM, audit export,
+directory→role mapping. Never the login. Never the file.
 
-- **Always-on box** (NAS, homelab, VPS): no dead-drop needed. Devices reach
-  the vault directly via rendezvous. This is what serious self-hosters get,
-  and it is the ideologically clean path.
-- **Laptop-only** (most people): the hosted relay offers an **encrypted
-  dead-drop** — the vault pushes ciphertext blobs of recently-changed
-  documents, and phones fetch from there when the laptop is asleep. The relay
-  still cannot read anything; it is a cache, not a service.
+### 5. Backup and version history — cut it
 
-The dead-drop is an *optional relay capability*, so the protocol does not
-depend on it and the self-hosted profile is not a degraded one.
+The audience runs restic, borg, ZFS and git. `kernel/src/autosave.ts` already
+ships version history free. Charging for save history inside software the
+customer hosts is the textbook open-core tell self-hosters name on sight. The one
+genuine gap — autosave's history is per-device IndexedDB and dies with the
+browser profile — is a feature of the vault, not a reason for it.
 
-### Background execution: don't fight the platform
+## The commercial model
 
-Chrome freezes and discards background tabs; iOS suspends within seconds and
-grants only opportunistic `BGAppRefreshTask` windows; Android batches
-`WorkManager` jobs under Doze. Nothing reliable exists on any of them.
+**There is no proven paid model for self-hosted software sold by a solo
+maintainer, and vault must not be planned as one.** TiddlyWiki — architecturally
+the closest relative there is, a self-contained HTML file that edits itself — is
+22 years old and has raised low four figures in donations. Every success in the
+comparison set sells an operated *service*, or is funded by a patron or a
+foundation.
 
-The design consequence: **the protocol must be correct after an arbitrary,
-unbounded offline period.** No leases, no heartbeats, no "last seen"
-assumptions. Sync is triggered by foreground, by explicit action, and by
-pre-suspension flush (`freeze` / `pagehide` / `applicationDidEnterBackground`);
-anything the OS grants beyond that is a bonus that may never arrive.
+Therefore: **the software is free, forever, all of it.** What can be sold is
+operated infrastructure and organisational assurance —
 
-The desktop agent is the exception and the reason it exists: a real background
-process on a machine that is already awake.
+- a **hosted relay subscription**, the Nabu Casa shape: you pay for rendezvous
+  someone else keeps running; self-hosters pay nothing and lose nothing;
+- a **commercial licence that gates nothing**, framed as a purchase rather than a
+  donation (FUTO's reframe from "donate" to "buy" multiplied its revenue);
+- **institutional funding** for the format — sovereign-tech programmes fund
+  maintainers directly and are a shorter path to real money than any procurement
+  cycle;
+- later, if ever, a **flat per-vault** org price. Never per seat: the README's
+  own thesis is anti-per-seat.
 
-## Clients
+The defence against the sso.tax critique is a single sentence: **we do not charge
+for a bit-flip in software you run.**
 
-- **Desktop agent** — the heart of "set and forget". A tray app that watches a
-  folder, encrypts client-side, maintains the index, and serves the vault.
-  Leaning **Tauri** (small binary, tray, filesystem watching, settings UI in
-  one codebase), with the same core compiled **headless** for NAS/server use.
-- **Mobile** — *not* a background daemon; that fight is unwinnable. Use the
-  platform-sanctioned providers instead: **iOS File Provider extension** and
-  **Android DocumentsProvider (SAF)**. Documents appear in the system file
-  browser, the OS materialises them on demand and wakes the extension when the
-  user touches them. Plus sync-on-foreground in the app itself.
-- **Web** — the existing single-file apps, unchanged (see below).
-
-## The apps need no changes
-
-If the agent syncs a **folder**, then slides, spaces and dash require zero
-integration work. You save a `.bento.html` into `~/Bento` exactly as you do
-today and it is in the vault. The file remains the interface.
-
-This is deliberate: vault can be built entirely in parallel with the app
-fan-out, blocking nothing and coupling to no app's format.
-
-## Data model (sketch)
-
-- **Blobs**: content-addressed, client-side encrypted, chunked so a change
-  moves a delta rather than a whole document. R2 or any S3-compatible store
-  for the dead-drop; plain filesystem on the vault itself.
-- **Index**: the authority on what documents exist, their `docId`, titles,
-  timestamps, tags and references. Small enough to sync eagerly. Concurrent
-  device edits reconcile with LWW registers plus tombstones — **do not** reach
-  for the slides CRDT here; a file list is not a rich-text document.
-- **Identity**: reuse the shipped owner→invite→member key chain from
-  `collab-design.md`. A new device is paired the same way a collaborator is
-  invited; per-device keys never leave the device.
-
-## Search and local models
-
-The differentiator, and the reason to design the index for it from day one
-rather than retrofitting: a vault that indexes every document can answer
-questions across all of them **locally** — including via a local model
-(Ollama is already referenced in the README). "Find the deck where I showed Q3
-churn", "summarise these six notes."
-
-No cloud can offer this without taking your data. It also reframes mobile:
-the phone is not syncing a library, it is *querying your box* — far less data
-movement, and a query is a foreground action by definition, so the background
-problem evaporates.
-
-Implication for the index: store extracted plain text per document alongside
-the metadata, and leave room for an embedding vector per document (or per
-block) even if v1 only does keyword search.
+**Licence.** The runtime stays MIT, non-negotiable — `THIRD_PARTY_NOTICES.md` is
+embedded in every saved file, so copyleft on the shell would attach to every
+document a user emails. Vault is a **separate repo with its licence chosen at
+commit #1**. Never relicense slides.
 
 ## Invariants
 
 1. **Export always works.** Any document is exportable as a standalone
-   `.bento.html` from any client at any time. This is what keeps "your data is
-   a file you own" true while vault holds it. Without this we have built
-   Notion with extra steps.
-2. **The relay only ever sees ciphertext.** Both deployments, no exceptions.
-3. **Vault is optional.** Every Bento app works fully with no vault, forever.
-   Vault is a convenience over something that already functions alone.
-4. **Losing the vault loses convenience, not work** — the files are still
-   files.
-
-## Threat model (first pass)
-
-- **Hosted relay operator (us)** — sees ciphertext, blob sizes, timing, device
-  presence, and IPs. Cannot read documents, titles, or the index. Metadata
-  leakage is real and should be documented honestly, not hand-waved.
-- **Network attacker** — sees TLS. Rendezvous must not leak the index.
-- **Stolen device** — per-device keys are revocable via the existing
-  owner-signed revocation path; a revoked device loses access to future
-  content but obviously retains what it already had.
-- **Compromised vault host** — total loss for that user; the vault holds
-  plaintext by design. Document this plainly. Full-disk encryption is the
-  user's responsibility, as with any personal server.
-
-## Out of scope for v1
-
-Real-time collaboration through the vault (that is `collab-design.md`'s job
-and it already works), team/multi-user vaults, public web publishing, mobile
-editing beyond what the apps already do in a browser, and Windows/Linux
-desktop builds before macOS is proven.
+   `.bento.html` from any client at any time. Without this we have built Notion
+   with extra steps.
+2. **Vault is optional.** Every Bento app works fully with no vault, forever.
+3. **AI is additive, never load-bearing.** No app may require a vault or a model
+   to edit. If it ever does, `PLATFORM.md` §1 is gone.
+4. **No document makes an outbound call by default.** Opt-in per document, a
+   visible endpoint indicator, and a readable log of what was sent where.
+5. **The relay only ever sees ciphertext**, in every deployment.
+6. **Never remove a capability a free release shipped.**
 
 ## Sequencing
 
-1. **Desktop agent, one folder, macOS, always-on-box profile.** No dead-drop,
-   no mobile. This alone delivers the promise for daily personal use and
-   proves the data model.
-2. **Relay: capability handshake + rendezvous**, hosted implementation first,
-   portable twin immediately after (not "later" — the second implementation is
-   what keeps the first honest).
-3. **iOS File Provider** against a data model the agent has already proven.
-4. **Dead-drop** for the laptop-only profile.
-5. Search, then local-model queries.
-6. Everything else.
+1. **Make the self-hosting claim true.** The r/selfhosted copy already says the
+   collab relay is self-hostable; that is untested under standalone `workerd`.
+   Fix it or soften it — a false self-hosting claim is the fastest way to lose
+   this audience.
+2. **Test the `<noscript>` search avenue** before building any indexer. If it
+   works, most of pillar 2 ships with no server.
+3. **The index**, local and rebuildable from the files.
+4. **The broker**, off by default, framed as plumbing.
+5. **Vault as an MCP server** over the library, so existing agents can search and
+   edit decks — buying the agent ecosystem cheaply and on-brand.
 
-Step 1 needs no changes to any Bento app, so it can proceed alongside the
-spaces/dash fan-out without contention.
+**Defer:** multi-user, SSO, RBAC, audit, org pricing, the dead-drop, NAT
+traversal. **Never build:** a feature gate inside a document file, a cloud-only
+relay, a general RAG product, backups.
+
+## The strongest argument against all of this
+
+The self-contained-file thesis has already run as a 22-year experiment and did
+not monetise. Adding a server adds back the exact thing the brand sells against,
+and it will read that way. Every pillar is already free from a better-funded
+incumbent. The audience that loves this pays nothing and forks anything gated —
+Vaultwarden has several times the stars of the official Bitwarden server. The
+buyers who would pay want SOC 2, Net-30 and a bus factor above one.
+
+The defensible conclusion: **build vault because it makes Bento good, fund it
+with services and patronage, and never make it load-bearing for revenue.**
